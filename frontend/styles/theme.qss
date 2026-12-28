@@ -134,3 +134,97 @@ QScrollBar::add-line:vertical,
 QScrollBar::sub-line:vertical {
     height: 0;
 }
+
+
+
+/* ============================================================
+   8. STAT CARDS
+   ============================================================ */
+
+QFrame#stat_card {
+    background-color: #18181B;
+    border: 1px solid #27272A;
+    border-radius: 10px;
+}
+
+QLabel#stat_title {
+    color: #A1A1AA;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QLabel#stat_value {
+    color: #FFFFFF;
+    font-size: 28px;
+    font-weight: bold;
+}
+
+QLabel#stat_icon {
+    color: #A78BFA;
+    font-size: 18px;
+}
+
+
+/* ============================================================
+   9. HOME PAGE
+   ============================================================ */
+
+QLabel#page_description {
+    color: #A1A1AA;
+    font-size: 13px;
+}
+
+QLabel#section_heading {
+    color: #FFFFFF;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+QLabel#overview_label {
+    color: #A1A1AA;
+    font-size: 13px;
+}
+
+QLabel#overview_value {
+    color: #FFFFFF;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+
+/* ============================================================
+   10. HOME PAGE BUTTONS
+   ============================================================ */
+
+QPushButton#primary_button {
+    background-color: #7C3AED;
+    color: #FFFFFF;
+    border: none;
+    border-radius: 7px;
+    padding: 10px 16px;
+    font-weight: 600;
+}
+
+QPushButton#primary_button:hover {
+    background-color: #6D28D9;
+}
+
+QPushButton#primary_button:disabled {
+    background-color: #4C1D95;
+    color: #D4D4D8;
+}
+
+QPushButton#shortcut_button {
+    background-color: #18181B;
+    color: #FFFFFF;
+    border: 1px solid #27272A;
+    border-radius: 8px;
+    padding: 14px;
+    text-align: center;
+}
+
+QPushButton#shortcut_button:hover {
+    background-color: #27272A;
+    border: 1px solid #7C3AED;
+    color: #A78BFA;
+}

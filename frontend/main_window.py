@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QStackedWidget
 )
-
+from frontend.pages.home import HomePage
 from PySide6.QtCore import Qt
 
 
@@ -114,30 +114,42 @@ class MainWindow(QMainWindow):
 
     def _create_pages(self):
 
+        # 1. Home page
+        self.home_page = HomePage()
+
+        self.home_page.refresh_requested.connect(
+        self._refresh_snapshot)
+
+        self.home_page.navigate_requested.connect(
+        self._navigate_to_page
+    )
+
+        self.pages.addWidget(self.home_page)
+
+    # 2. Remaining placeholder pages
         page_names = [
-            "Home",
-            "Interfaces",
-            "Routes",
-            "Neighbours",
-            "DNS"
-        ]
+        "Interfaces",
+        "Routes",
+        "Neighbours",
+        "DNS"
+    ]
 
         for name in page_names:
 
             page = QWidget()
+            page.setObjectName("page_content")
+
             layout = QVBoxLayout(page)
 
             heading = QLabel(name)
+            heading.setObjectName("page_heading")
             heading.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
             layout.addWidget(heading)
 
             self.pages.addWidget(page)
 
-        page.setObjectName("page_content")
-        heading.setObjectName("page_heading")
-
-        # Open Home by default
+    # Open Home by default
         self._change_page(0)
 
     # --------------------------------------------------------
@@ -152,3 +164,14 @@ class MainWindow(QMainWindow):
             self.navigation_buttons
         ):
             button.setChecked(button_index == index)
+
+# --------------------------------------------------------
+# 1.6 HOME PAGE CONNECTIONS
+# --------------------------------------------------------
+
+    def _refresh_snapshot(self):
+        print("Refresh requested")
+
+
+    def _navigate_to_page(self, page_key):
+        print(f"Navigation requested: {page_key}")
