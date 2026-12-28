@@ -34,6 +34,12 @@ class BaseController(ABC):
         interface and route metric where available.
         """
         raise NotImplementedError
+    
+    @abstractmethod
+    def get_dns(self) -> dict:
+        """Return DNS server configuration and connection-specific suffixes."""
+        raise NotImplementedError
+    
 
 
     @abstractmethod
@@ -50,3 +56,4 @@ class BaseController(ABC):
         """
         raise NotImplementedError
 
+    

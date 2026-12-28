@@ -34,6 +34,7 @@ class NOXEngine:
         neighbors = self.controller.get_neighbors()
         capabilities = self.controller.get_capabilities()
         routes = self.controller.get_routes()
+        dns = self.controller.get_dns()
         
 
         snapshot = {
@@ -41,6 +42,7 @@ class NOXEngine:
             "interfaces": interfaces,
             "neighbors": neighbors,
             "capabilities": sorted(capabilities),
+            "dns": dns,
             "routes":routes
         }
 

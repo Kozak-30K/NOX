@@ -1,49 +1,67 @@
 
+
 import json
 import subprocess
 
 from controllers.base_controller import BaseController
-
+from controllers.windows.dns import DNSCollector
 
 class WindowsController(BaseController):
 
-    def _run_powershell_json(self, command): # Used to Run Powershell Commands to retain information
+    def _run_powershell_json(self, command):
+        """Execute PowerShell command and return parsed JSON."""
 
-        try:    
-            result = subprocess.run([              #Initializes Powershell with given Settings
-                "powershell.exe",
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                f"$ErrorActionPreference = 'Stop'; {command}"
-            ],capture_output=True,text=True,timeout=15)
+        try:
+            result = subprocess.run(
+                [
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    f"$ErrorActionPreference = 'Stop'; {command}"
+                ],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=True
+            )
 
         except FileNotFoundError as e:
-            raise RuntimeError("Powershell was not found") from e #Raises Error for Missing Powershell executable
+            raise RuntimeError(
+                "PowerShell was not found."
+            ) from e
 
         except subprocess.TimeoutExpired as e:
-            raise RuntimeError("Powershell execution timed out") from e #Command exceeded Execution time
+            raise RuntimeError(
+                "PowerShell execution timed out."
+            ) from e
 
         except subprocess.CalledProcessError as e:
-            raise RuntimeError(f"PowerShell command failed : {e.stderr}") from e #Powershell Returned a non-zero exit status
+            error = (e.stderr or "").strip()
+
+            raise RuntimeError(
+                f"PowerShell command failed: {error or e}"
+            ) from e
 
         except OSError as e:
-            raise RuntimeError(f"Unable to execute Powershell : {e}") from e #Other Process execution errors
+            raise RuntimeError(
+                f"Unable to execute PowerShell: {e}"
+            ) from e
 
         if not result.stdout.strip():
             return None
-        
+
         try:
             return json.loads(result.stdout)
 
         except json.JSONDecodeError as e:
-
-            raise RuntimeError("PowerShell returned invalid JSON.") from e #Bad Parsing 
-        
-       
+            raise RuntimeError(
+                "PowerShell returned invalid JSON."
+            ) from e
 
     @staticmethod
     def _as_list(data):
+        """Normalize PowerShell output into a list."""
 
         if data is None:
             return []
@@ -55,46 +73,79 @@ class WindowsController(BaseController):
             return [data]
 
         raise TypeError(
-        f"Expected dict, list, str or None, received {type(data).__name__}"
-    )
+            f"Expected dict, list, str or None, "
+            f"received {type(data).__name__}"
+        )
 
-  
+    @classmethod
+    def _as_records(cls, data):
+        """Ensure collection output contains dictionary records."""
+
+        records = cls._as_list(data)
+
+        for index, item in enumerate(records):
+            if not isinstance(item, dict):
+                raise TypeError(
+                    f"Expected dictionary at record {index}, "
+                    f"received {type(item).__name__}"
+                )
+
+        return records
+
+    
     def get_interfaces(self):
 
         command = """
+        $adapters = Get-NetAdapter
+
         Get-NetIPConfiguration |
-    Select-Object InterfaceAlias, InterfaceDescription,
+        ForEach-Object {
+        $config = $_
 
-    @{Name='IPv4'; Expression={
-    @($_.IPv4Address | ForEach-Object {
-        @{
-            Address = $_.IPAddress
-            PrefixLength = $_.PrefixLength
+        $adapter = $adapters |
+            Where-Object {
+                $_.InterfaceIndex -eq $config.InterfaceIndex
+            }
+
+        [PSCustomObject]@{
+            InterfaceAlias = $config.InterfaceAlias
+            InterfaceDescription = $config.InterfaceDescription
+            InterfaceIndex = $config.InterfaceIndex
+
+            MacAddress = $adapter.MacAddress
+   
+            AdminStatus = $adapter.AdminStatus
+            OperationalStatus = $adapter.Status
+             MediaConnectionState = $adapter.MediaConnectionState
+
+            IPv4 = @($config.IPv4Address | ForEach-Object {
+                @{
+                    Address = $_.IPAddress
+                    PrefixLength = $_.PrefixLength
+                }
+            })
+
+            IPv6 = @($config.IPv6Address | ForEach-Object {
+                @{
+                    Address = $_.IPAddress
+                    PrefixLength = $_.PrefixLength
+                }
+            })
+
+            IPv4Gateways = @(
+                $config.IPv4DefaultGateway |
+                ForEach-Object { $_.NextHop }
+            )
+
+            IPv6Gateways = @(
+                $config.IPv6DefaultGateway |
+                ForEach-Object { $_.NextHop }
+            )
         }
-    })
-}},
+    } | ConvertTo-Json -Depth 5
+    """
 
-@{Name='IPv6'; Expression={
-    @($_.IPv6Address | ForEach-Object {
-        @{
-            Address = $_.IPAddress
-            PrefixLength = $_.PrefixLength
-        }
-    })
-}},
-
-@{Name='IPv4Gateways'; Expression={
-    @($_.IPv4DefaultGateway | ForEach-Object {$_.NextHop})
-}},
-
-@{Name='IPv6Gateways'; Expression={
-    @($_.IPv6DefaultGateway | ForEach-Object {$_.NextHop})
-}} |
-ConvertTo-Json -Depth 5
-
-        """
-
-        data = self._as_list(self._run_powershell_json(command))
+        data = self._as_records(self._run_powershell_json(command))
 
         interfaces = {}
 
@@ -106,15 +157,23 @@ ConvertTo-Json -Depth 5
                 continue
 
             interfaces[alias] = {
-                "description": item.get("InterfaceDescription"),
+            "index": item.get("InterfaceIndex"),
+            "mac_address": item.get("MacAddress"),
+            "description": item.get("InterfaceDescription"),
+            "admin_status": item.get("AdminStatus"),
+            "operational_status": item.get("OperationalStatus"),
+            "media_connection_state": item.get("MediaConnectionState"),
 
-                "ipv4": self._as_list(item.get("IPv4")),
+            "ipv4": self._as_list(item.get("IPv4")),
+            "ipv6": self._as_list(item.get("IPv6")),
 
-                "ipv6": self._as_list(item.get("IPv6")),
+            "ipv4_gateways": self._as_list(
+                item.get("IPv4Gateways")
+            ),
 
-                "ipv4_gateways": self._as_list(item.get("IPv4Gateways")),
-
-                "ipv6_gateways": self._as_list(item.get("IPv6Gateways"))
+            "ipv6_gateways": self._as_list(
+                item.get("IPv6Gateways")
+            )
         }
 
         return interfaces
@@ -127,58 +186,69 @@ ConvertTo-Json -Depth 5
         Select-Object InterfaceAlias, IPAddress,
         LinkLayerAddress, State,
         @{Name='AddressFamily'; Expression={
-        if ($_.IPAddress -match ':') {
-            'IPv6'
-        }
-        else {'IPv4'}}} |
-         ConvertTo-Json -Depth 4
+            if ($_.IPAddress -match ':') {
+                'IPv6'
+            }
+            else {
+                'IPv4'
+            }
+        }} |
+        ConvertTo-Json -Depth 4
         """
 
-        data = self._as_list(
-            self._run_powershell_json(command))
+        data = self._as_records(
+            self._run_powershell_json(command)
+        )
 
         neighbors = []
 
         for item in data:
 
             neighbors.append({
-            "interface": item.get("InterfaceAlias"),
-            "ip": item.get("IPAddress"),
-            "mac": item.get("LinkLayerAddress"),
-            "state": item.get("State"),
-            "address_family": item.get("AddressFamily")
-        })
+                "interface": item.get("InterfaceAlias"),
+                "ip": item.get("IPAddress"),
+                "mac": item.get("LinkLayerAddress"),
+                "state": item.get("State"),
+                "address_family": item.get("AddressFamily")
+            })
 
         return neighbors
 
-    
     def get_routes(self):
 
         command = """
         Get-NetRoute |
         Select-Object DestinationPrefix, NextHop,
-        InterfaceAlias, RouteMetric, AddressFamily, Protocol |
+        InterfaceAlias, InterfaceIndex,
+        RouteMetric, AddressFamily, Protocol |
         ConvertTo-Json -Depth 4
         """
 
-        data = self._as_list(
-        self._run_powershell_json(command))
+        data = self._as_records(
+            self._run_powershell_json(command)
+        )
 
         routes = []
 
         for item in data:
 
             routes.append({
-            "destination": item.get("DestinationPrefix"),
-            "gateway": item.get("NextHop"),
-            "interface": item.get("InterfaceAlias"),
-            "metric": item.get("RouteMetric"),
-            "address_family": item.get("AddressFamily"),
-            "protocol": item.get("Protocol")})
+                "destination": item.get("DestinationPrefix"),
+                "gateway": item.get("NextHop"),
+                "interface": item.get("InterfaceAlias"),
+                "interface_index": item.get("InterfaceIndex"),
+                "metric": item.get("RouteMetric"),
+                "address_family": item.get("AddressFamily"),
+                "protocol": item.get("Protocol")
+            })
 
         return routes
 
+    def get_dns(self):
+        
+        collector = DNSCollector(self._run_powershell_json)
 
+        return collector.collect()
 
     def discover_devices(self, network, interface):
         raise NotImplementedError(
@@ -189,6 +259,8 @@ ConvertTo-Json -Depth 5
         return {
             "interface_enumeration",
             "neighbor_table",
-             "routing_table"
+            "routing_table",
+            "dns_configuration"
         }
+
 

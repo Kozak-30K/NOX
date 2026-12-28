@@ -1,56 +1,39 @@
 
-from core.engine import NOXEngine
-from controllers.windows.windows_controller import WindowsController
-from storage.json_store import JSONStore
+import sys
+from pathlib import Path
+
+from PySide6.QtWidgets import QApplication
+from frontend.main_window import MainWindow
+
+
+# ============================================================
+# 1. FUNCTION SECTION: APPLICATION ENTRY POINT
+# ============================================================
 
 def main():
 
-    print(f"""
-    {"="*20}
-    {" "*8}Network Observation eXplorer{" "*8}
-    {"="*20}
-    """)
-    
-    # Initialize core engine
-    engine = NOXEngine()
+    app = QApplication(sys.argv)
 
-    # Collect network observations
-    snapshot = engine.collect_snapshot()
+    stylesheet_path = (
+    Path(__file__).resolve().parent
+    / "frontend"
+    / "styles"
+    / "theme.qss"
+    )
 
-
-    
-    # Display results
-    print("\n========== NOX SNAPSHOT ==========")
-
-    print("\n[+] Interfaces")
-    for name, details in snapshot["interfaces"].items():
-        print(f"\nInterface: {name}")
-        print(f"Details: {details}")
-
-    print("\n[+] Neighbours")
-    for neighbour in snapshot["neighbors"]:
-        print(neighbour)
-
-    print("\n[+] Routes")
-    for route in snapshot["routes"]:
-            print(route)
-
-    print("\n[+] Capabilities")
-    for capability in snapshot["capabilities"]:
-        print(f"- {capability}")
-
-    
-
-    #store data
-    store = JSONStore()
-    
-    saved_file = store.save(snapshot)
+    with open(stylesheet_path, "r", encoding="utf-8") as stylesheet:
+        app.setStyleSheet(stylesheet.read())
 
 
-    print(f"\n[+] Snapshot saved to: {saved_file}")
-    
-    print("\n[+] Timestamp:", snapshot["timestamp"])
+    window = MainWindow()
+    window.show()
 
+    sys.exit(app.exec())
+
+
+# ============================================================
+# 2. APPLICATION EXECUTION
+# ============================================================
 
 if __name__ == "__main__":
     main()
