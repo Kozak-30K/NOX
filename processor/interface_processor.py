@@ -1,4 +1,5 @@
 
+
 import ipaddress
 
 
@@ -156,7 +157,97 @@ class InterfaceProcessor:
 
 
     # --------------------------------------------------------
-    # 1.4 INTERFACE RECORD VALIDATION
+    # 1.4 LINK PROPERTY NORMALIZATION
+    # --------------------------------------------------------
+
+    @staticmethod
+    def _normalize_link(link):
+        """
+        Standardize interface link properties.
+
+        Raw FullDuplex:
+            True  -> Full
+            False -> Half
+            Other -> None
+        """
+
+        warnings = []
+
+        if link is None:
+            link = {}
+
+        if not isinstance(link, dict):
+            warnings.append("Link properties have an unexpected type.")
+            return {
+                "speed": None,
+                "duplex": None,
+                "media_type": None,
+                "physical_media_type": None,
+                "mtu": {
+                    "ipv4": None,
+                    "ipv6": None
+                }
+            }, warnings
+
+        # Normalize duplex.
+        full_duplex = link.get("full_duplex")
+
+        if full_duplex is True:
+            duplex = "Full"
+        elif full_duplex is False:
+            duplex = "Half"
+        else:
+            duplex = None
+
+            if full_duplex is not None:
+                warnings.append("Duplex property has an unexpected value.")
+
+        # Normalize MTU values.
+        mtu = link.get("mtu")
+
+        if mtu is None:
+            mtu = {}
+
+        if not isinstance(mtu, dict):
+            warnings.append("MTU properties have an unexpected type.")
+            mtu = {}
+
+        normalized_mtu = {}
+
+        for family in ("ipv4", "ipv6"):
+
+            value = mtu.get(family)
+
+            if value is None:
+                normalized_mtu[family] = None
+                continue
+
+            if (
+                not isinstance(value, int)
+                or isinstance(value, bool)
+                or value <= 0
+            ):
+                warnings.append(
+                    f"{family.upper()} MTU has an invalid value."
+                )
+                normalized_mtu[family] = None
+                continue
+
+            normalized_mtu[family] = value
+
+        normalized = {
+            "speed": link.get("speed"),
+            "duplex": duplex,
+            "media_type": link.get("media_type"),
+            "physical_media_type": link.get("physical_media_type"),
+            "mtu": normalized_mtu
+        }
+
+        return normalized, warnings
+
+
+    # --------------------------------------------------------
+    # 1.5 INTERFACE RECORD VALIDATION
     # --------------------------------------------------------
 
     @staticmethod
@@ -192,7 +283,7 @@ class InterfaceProcessor:
 
 
     # --------------------------------------------------------
-    # 1.5 MAIN PROCESSING
+    # 1.6 MAIN PROCESSING
     # --------------------------------------------------------
 
     def process(self, snapshot):
@@ -254,6 +345,13 @@ class InterfaceProcessor:
             warnings.extend(ipv4_gateway_warnings)
             warnings.extend(ipv6_gateway_warnings)
 
+            # Normalize link properties.
+            link, link_warnings = self._normalize_link(
+                details.get("link")
+            )
+
+            warnings.extend(link_warnings)
+
             # Build the standardized interface record.
             interface = {
 
@@ -275,6 +373,8 @@ class InterfaceProcessor:
                         "media_connection_state"
                     )
                 },
+
+                "link": link,
 
                 "configuration": {
                     "ipv4": ipv4,

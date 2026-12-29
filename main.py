@@ -1,8 +1,9 @@
-
 import sys
-from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
+
+from core.engine import NOXEngine
+from backend.data_provider import DataProvider
 from frontend.main_window import MainWindow
 
 
@@ -12,20 +13,33 @@ from frontend.main_window import MainWindow
 
 def main():
 
-    app = QApplication(sys.argv)
+    print("[*] Initializing NOX...")
 
-    stylesheet_path = (
-    Path(__file__).resolve().parent
-    / "frontend"
-    / "styles"
-    / "theme.qss"
+    # --------------------------------------------------------
+    # 1.1 BACKEND INITIALIZATION AND COLLECTION
+    # --------------------------------------------------------
+
+    engine = NOXEngine()
+
+    print("[*] Collecting network information...")
+
+    engine.run()
+
+    # --------------------------------------------------------
+    # 1.2 DATA PROVIDER INITIALIZATION
+    # --------------------------------------------------------
+
+    data_provider = DataProvider(
+        engine.processed_output
     )
 
-    with open(stylesheet_path, "r", encoding="utf-8") as stylesheet:
-        app.setStyleSheet(stylesheet.read())
+    # --------------------------------------------------------
+    # 1.3 FRONTEND INITIALIZATION
+    # --------------------------------------------------------
 
+    app = QApplication(sys.argv)
 
-    window = MainWindow()
+    window = MainWindow(data_provider)
     window.show()
 
     sys.exit(app.exec())

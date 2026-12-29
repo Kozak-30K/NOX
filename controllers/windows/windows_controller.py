@@ -77,6 +77,7 @@ class WindowsController(BaseController):
             f"received {type(data).__name__}"
         )
 
+    
     @classmethod
     def _as_records(cls, data):
         """Ensure collection output contains dictionary records."""
@@ -86,26 +87,41 @@ class WindowsController(BaseController):
         for index, item in enumerate(records):
             if not isinstance(item, dict):
                 raise TypeError(
-                    f"Expected dictionary at record {index}, "
-                    f"received {type(item).__name__}"
-                )
+                f"Expected dictionary at record {index}, "
+                f"received {type(item).__name__}"
+            )
 
         return records
 
-    
+
     def get_interfaces(self):
 
         command = """
-        $adapters = Get-NetAdapter
+    $adapters = Get-NetAdapter
+    $ipInterfaces = Get-NetIPInterface
 
-        Get-NetIPConfiguration |
-        ForEach-Object {
+    Get-NetIPConfiguration |
+    ForEach-Object {
         $config = $_
 
         $adapter = $adapters |
             Where-Object {
                 $_.InterfaceIndex -eq $config.InterfaceIndex
+            } |
+            Select-Object -First 1
+
+        $ipConfig = $ipInterfaces |
+            Where-Object {
+                $_.InterfaceIndex -eq $config.InterfaceIndex
             }
+
+        $ipv4Interface = $ipConfig |
+            Where-Object { $_.AddressFamily -eq 2 } |
+            Select-Object -First 1
+
+        $ipv6Interface = $ipConfig |
+            Where-Object { $_.AddressFamily -eq 23 } |
+            Select-Object -First 1
 
         [PSCustomObject]@{
             InterfaceAlias = $config.InterfaceAlias
@@ -113,10 +129,18 @@ class WindowsController(BaseController):
             InterfaceIndex = $config.InterfaceIndex
 
             MacAddress = $adapter.MacAddress
-   
+
             AdminStatus = $adapter.AdminStatus
             OperationalStatus = $adapter.Status
-             MediaConnectionState = $adapter.MediaConnectionState
+            MediaConnectionState = $adapter.MediaConnectionState
+
+            LinkSpeed = $adapter.LinkSpeed
+            FullDuplex = $adapter.FullDuplex
+            MediaType = $adapter.MediaType
+            PhysicalMediaType = $adapter.PhysicalMediaType
+
+            IPv4Mtu = $ipv4Interface.NlMtu
+            IPv6Mtu = $ipv6Interface.NlMtu
 
             IPv4 = @($config.IPv4Address | ForEach-Object {
                 @{
@@ -145,7 +169,8 @@ class WindowsController(BaseController):
     } | ConvertTo-Json -Depth 5
     """
 
-        data = self._as_records(self._run_powershell_json(command))
+        data = self._as_records(
+        self._run_powershell_json(command))
 
         interfaces = {}
 
@@ -160,9 +185,21 @@ class WindowsController(BaseController):
             "index": item.get("InterfaceIndex"),
             "mac_address": item.get("MacAddress"),
             "description": item.get("InterfaceDescription"),
+
             "admin_status": item.get("AdminStatus"),
             "operational_status": item.get("OperationalStatus"),
             "media_connection_state": item.get("MediaConnectionState"),
+
+            "link": {
+                "speed": item.get("LinkSpeed"),
+                "full_duplex": item.get("FullDuplex"),
+                "media_type": item.get("MediaType"),
+                "physical_media_type": item.get("PhysicalMediaType"),
+                "mtu": {
+                    "ipv4": item.get("IPv4Mtu"),
+                    "ipv6": item.get("IPv6Mtu")
+                }
+            },
 
             "ipv4": self._as_list(item.get("IPv4")),
             "ipv6": self._as_list(item.get("IPv6")),
@@ -177,6 +214,7 @@ class WindowsController(BaseController):
         }
 
         return interfaces
+
 
 
     def get_neighbors(self):
