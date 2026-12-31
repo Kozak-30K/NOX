@@ -1,8 +1,6 @@
-import json
 from datetime import datetime
-from pathlib import Path
 
-from PySide6.QtCore import Qt, QPropertyAnimation, QTimer
+from PySide6.QtCore import Qt, QPropertyAnimation, QTimer, QThread, Signal
 from PySide6.QtWidgets import (QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QPushButton,
                                QLabel, QStackedWidget, QScrollArea, QGraphicsOpacityEffect)
 
@@ -10,8 +8,6 @@ from frontend.pages.home import HomePage
 from frontend.pages.table_page import TablePage
 from frontend.widgets.animations import FlowPanel, Background, Grid, info_card, slide_in
 
-# The backend writes this file (storage/json_store.py).
-DATA_FILE = Path(__file__).resolve().parent.parent / "output" / "processed_output.json"
 PAGE_KEYS = ["home", "interfaces", "routes", "neighbors", "dns"]
 
 
@@ -24,10 +20,30 @@ def addresses(items):
     return ", ".join(f"{a['address']}/{a['prefix_length']}" for a in items)
 
 
+class CollectThread(QThread):
+    """Runs the backend off the UI thread so the window stays responsive."""
+    collected = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, data_provider, parent=None):
+        super().__init__(parent)
+        self.data_provider = data_provider
+
+    def run(self):
+        try:
+            self.collected.emit(self.data_provider.refresh())
+        except Exception as error:
+            self.failed.emit(str(error))
+
+
 class MainWindow(QMainWindow):
 
-    def __init__(self):
+    def __init__(self, data_provider):
         super().__init__()
+        self.collector = CollectThread(data_provider, self)
+        self.collector.collected.connect(self._on_collected)
+        self.collector.failed.connect(self._on_failed)
+        self.collector.finished.connect(lambda: self.refresh_button.setEnabled(True))
         self.setWindowTitle("NOX - Network Observation Explorer")
         self.setMinimumSize(900, 600)
         self.resize(1200, 750)
@@ -59,9 +75,9 @@ class MainWindow(QMainWindow):
         self.flow = FlowPanel()
         layout.addWidget(self.flow)
         layout.addStretch()
-        refresh = QPushButton("↻ Refresh", objectName="primary_button")
-        refresh.clicked.connect(self._refresh_snapshot)
-        layout.addWidget(refresh)
+        self.refresh_button = QPushButton("↻ Refresh", objectName="primary_button")
+        self.refresh_button.clicked.connect(self._refresh_snapshot)
+        layout.addWidget(self.refresh_button)
         return sidebar
 
     def _create_pages(self):
@@ -111,22 +127,31 @@ class MainWindow(QMainWindow):
         self._change_page(PAGE_KEYS.index(page_key))
 
     def _refresh_snapshot(self):
+        self.refresh_button.setEnabled(False)
+        self.collector.start()
+
+    def _on_collected(self, data):
         try:
-            data = json.loads(DATA_FILE.read_text(encoding="utf-8-sig"))
-            collected = datetime.fromtimestamp(DATA_FILE.stat().st_mtime).strftime("%d %b %Y, %H:%M:%S")
-            self._show(data, collected)
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-            self.flow.set_steps([])
-            print(f"Could not load snapshot: {error!r}")
+            self._show(data, datetime.now().strftime("%d %b %Y, %H:%M:%S"))
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            self._on_failed(repr(error))
+
+    def _on_failed(self, message):
+        self.flow.set_steps([])
+        print(f"Could not collect network data: {message}")
 
     def _show(self, data, collected):
-        interfaces = data.get("interfaces", [])
-        neighbors = data.get("neighbors", {})
+        def valid(items):
+            # Records the backend rejected have a different shape, so skip them.
+            return [x for x in items if x.get("validation", {}).get("is_valid", True)]
+
+        interfaces = valid(data.get("interfaces", []))
+        neighbors = {key: valid(group) for key, group in data.get("neighbors", {}).items()}
         entries = [n for group in neighbors.values() for n in group]
         unicast = neighbors.get("unicast", [])
-        routes = data.get("routes", [])
+        routes = valid(data.get("routes", []))
         dns = data.get("dns", {})
-        servers = dns.get("servers", [])
+        servers = valid(dns.get("servers", []))
         up = [i for i in interfaces if status_of(i).get("operational_status") == "Up"]
 
         def gateways(i):
@@ -184,7 +209,7 @@ class MainWindow(QMainWindow):
              n["interface"]["alias"], (n["state"].get("current"), n["state"].get("current") == "reachable"),
              n["classification"].get("ip_type"), n["classification"].get("ip_scope"),
              "Yes" if n["classification"].get("is_device_candidate") else "No"] for n in entries])
-        suffixes = {x["interface"]["alias"]: x.get("connection_specific_suffix") for x in dns.get("suffixes", [])}
+        suffixes = {x["interface"]["alias"]: x.get("connection_specific_suffix") for x in valid(dns.get("suffixes", []))}
         aliases = {s["interface"]["alias"]: s["interface"].get("index") for s in servers}
         self.tables["dns"].set_rows([
             [a, index, ", ".join(dns_of(a, "IPv4")), "\n".join(dns_of(a, "IPv6")), suffixes.get(a)]

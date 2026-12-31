@@ -244,8 +244,8 @@ class WindowsController(BaseController):
 
             neighbors.append({
                 "interface": item.get("InterfaceAlias"),
-                "ip": item.get("IPAddress"),
-                "mac": item.get("LinkLayerAddress"),
+                "ip_address": item.get("IPAddress"),
+                "mac_address": item.get("LinkLayerAddress"),
                 "state": item.get("State"),
                 "address_family": item.get("AddressFamily")
             })
