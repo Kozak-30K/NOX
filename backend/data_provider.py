@@ -8,12 +8,17 @@ class DataProvider:
     # 1.1 INITIALIZATION
     # --------------------------------------------------------
 
-    def __init__(self, processed_output):
+    def __init__(self, engine):
 
-        if not isinstance(processed_output, dict):
-            raise TypeError("Processed output must be a dictionary.")
+        self._engine = engine
+        self._processed_output = {}
 
-        self._processed_output = processed_output
+
+    def refresh(self):
+        """Collect a new snapshot from the backend and return it."""
+
+        self._processed_output = self._engine.run()["processed"]
+        return self._processed_output
 
 
     # --------------------------------------------------------
